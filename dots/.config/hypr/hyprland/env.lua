@@ -78,9 +78,9 @@ end
 
 -- Qt falls back to the basic render loop on NVIDIA's Wayland EGL, which renders every
 -- window in turn on the GUI thread and spin-waits 50-200 ms after idle clock-down.
--- Only apply `threaded` when QSG_RENDER_LOOP is unset and the compositor's active DRM
--- GPU is actually NVIDIA (0x10de) so hybrid iGPU+dGPU laptops and explicit user
--- overrides (e.g. `QSG_RENDER_LOOP=basic` in custom/env.lua) are respected.
+-- Conversely, Intel i915 / Mesa can hit multi-context QSGRenderThread GPU hangs under
+-- `threaded`. Scope `threaded` to NVIDIA (0x10de) and `basic` to Intel i915 when
+-- QSG_RENDER_LOOP is unset, while respecting explicit overrides in custom/env.lua.
 local function read_trimmed(path)
     local f = io.open(path, "r")
     if not f then return nil end
@@ -88,6 +88,15 @@ local function read_trimmed(path)
     f:close()
     if not val then return nil end
     return (val:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function read_uevent_driver(card)
+    local f = io.open("/sys/class/drm/" .. card .. "/device/uevent", "r")
+    if not f then return nil end
+    local content = f:read("*all")
+    f:close()
+    if not content then return nil end
+    return content:match("DRIVER=([^\n]+)")
 end
 
 local function drm_card_from_path(dev_path)
@@ -102,49 +111,49 @@ local function drm_card_from_path(dev_path)
     return resolved:match("^.*/(card%d+)$") or resolved:match("^(card%d+)$")
 end
 
-local function compositor_uses_nvidia()
+local function compositor_primary_card()
     local aq_devices = os.getenv("AQ_DRM_DEVICES")
     if aq_devices and aq_devices ~= "" then
         -- Aquamarine splits AQ_DRM_DEVICES strictly on ':' (paths with colons must use
         -- a colon-free symlink alias per the Hyprland Multi-GPU docs).
         for entry in aq_devices:gmatch("[^:]+") do
             local card = drm_card_from_path(entry)
-            if card then
-                local vendor = read_trimmed("/sys/class/drm/" .. card .. "/device/vendor")
-                if vendor then return vendor == "0x10de" end
+            if card and read_trimmed("/sys/class/drm/" .. card .. "/device/vendor") then
+                return card
             end
         end
     end
 
-    local has_nvidia = false
-    local has_other = false
-    local boot_vendor = nil
+    local first_card = nil
+    local card_count = 0
+    local boot_card = nil
 
     for i = 0, 15 do
         local card = "card" .. i
-        local vendor = read_trimmed("/sys/class/drm/" .. card .. "/device/vendor")
-        if vendor then
-            if vendor == "0x10de" then
-                has_nvidia = true
-            else
-                has_other = true
-            end
+        if read_trimmed("/sys/class/drm/" .. card .. "/device/vendor") then
+            card_count = card_count + 1
+            if not first_card then first_card = card end
             if read_trimmed("/sys/class/drm/" .. card .. "/device/boot_vga") == "1" then
-                boot_vendor = vendor
+                boot_card = card
             end
         end
     end
 
-    if not has_nvidia then return false end
-    if not has_other then return true end
+    if card_count == 0 then return nil end
+    if card_count == 1 then return first_card end
     -- Without AQ_DRM_DEVICES, Aquamarine prioritizes boot_vga over external connectors.
-    -- If no boot_vga is marked, leave QSG_RENDER_LOOP unset rather than guessing NVIDIA.
-    return boot_vendor == "0x10de"
+    return boot_card
 end
 
 local existing_render_loop = os.getenv("QSG_RENDER_LOOP")
-if (not existing_render_loop or existing_render_loop == "") and compositor_uses_nvidia() then
-    hl.env("QSG_RENDER_LOOP", "threaded")
+if not existing_render_loop or existing_render_loop == "" then
+    local primary_card = compositor_primary_card()
+    local vendor = primary_card and read_trimmed("/sys/class/drm/" .. primary_card .. "/device/vendor")
+    if vendor == "0x10de" then
+        hl.env("QSG_RENDER_LOOP", "threaded")
+    elseif vendor == "0x8086" and read_uevent_driver(primary_card) == "i915" then
+        hl.env("QSG_RENDER_LOOP", "basic")
+    end
 end
 
 -- Virtual environment

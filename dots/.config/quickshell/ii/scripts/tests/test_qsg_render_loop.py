@@ -126,18 +126,29 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
         )
         self.assertEqual(result, "threaded")
 
-    def test_single_intel_or_amd_leaves_render_loop_unset(self):
-        for vendor in ("0x8086", "0x1002"):
+    def test_single_intel_i915_sets_basic_while_xe_and_amd_leave_unset(self):
+        i915_result = self._run_env_lua(
+            {},
+            {
+                "/sys/class/drm/card0/device/vendor": "0x8086\n",
+                "/sys/class/drm/card0/device/boot_vga": "1\n",
+                "/sys/class/drm/card0/device/uevent": "DRIVER=i915\n",
+            },
+        )
+        self.assertEqual(i915_result, "basic")
+
+        for vendor, uevent in (("0x8086", "DRIVER=xe\n"), ("0x1002", "DRIVER=amdgpu\n")):
             result = self._run_env_lua(
                 {},
                 {
                     "/sys/class/drm/card0/device/vendor": f"{vendor}\n",
                     "/sys/class/drm/card0/device/boot_vga": "1\n",
+                    "/sys/class/drm/card0/device/uevent": uevent,
                 },
             )
             self.assertEqual(result, "<unset>")
 
-    def test_hybrid_intel_primary_with_disconnected_nvidia_leaves_unset(self):
+    def test_hybrid_intel_i915_primary_with_disconnected_nvidia_sets_basic(self):
         result = self._run_env_lua(
             {},
             {
@@ -146,12 +157,13 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
                 "/sys/class/drm/card0-DP-3/status": "disconnected",
                 "/sys/class/drm/card1/device/vendor": "0x8086",
                 "/sys/class/drm/card1/device/boot_vga": "1",
+                "/sys/class/drm/card1/device/uevent": "DRIVER=i915\n",
                 "/sys/class/drm/card1-eDP-1/status": "connected",
             },
         )
-        self.assertEqual(result, "<unset>")
+        self.assertEqual(result, "basic")
 
-    def test_hybrid_intel_boot_vga_leaves_unset_even_with_external_nvidia_display(self):
+    def test_hybrid_intel_boot_vga_uses_i915_even_with_external_nvidia_display(self):
         result = self._run_env_lua(
             {},
             {
@@ -160,10 +172,11 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
                 "/sys/class/drm/card0-DP-1/status": "connected",
                 "/sys/class/drm/card1/device/vendor": "0x8086",
                 "/sys/class/drm/card1/device/boot_vga": "1",
+                "/sys/class/drm/card1/device/uevent": "DRIVER=i915\n",
                 "/sys/class/drm/card1-eDP-1/status": "disconnected",
             },
         )
-        self.assertEqual(result, "<unset>")
+        self.assertEqual(result, "basic")
 
     def test_hybrid_without_boot_vga_leaves_unset(self):
         result = self._run_env_lua(
@@ -173,6 +186,7 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
                 "/sys/class/drm/card0/device/boot_vga": "0",
                 "/sys/class/drm/card1/device/vendor": "0x8086",
                 "/sys/class/drm/card1/device/boot_vga": "0",
+                "/sys/class/drm/card1/device/uevent": "DRIVER=i915\n",
             },
         )
         self.assertEqual(result, "<unset>")
@@ -185,9 +199,10 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
                 "/sys/class/drm/card0/device/boot_vga": "0",
                 "/sys/class/drm/card1/device/vendor": "0x8086",
                 "/sys/class/drm/card1/device/boot_vga": "1",
+                "/sys/class/drm/card1/device/uevent": "DRIVER=i915\n",
             },
         )
-        self.assertEqual(intel_boot, "<unset>")
+        self.assertEqual(intel_boot, "basic")
 
         nvidia_boot = self._run_env_lua(
             {},
@@ -196,6 +211,7 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
                 "/sys/class/drm/card0/device/boot_vga": "1",
                 "/sys/class/drm/card1/device/vendor": "0x8086",
                 "/sys/class/drm/card1/device/boot_vga": "0",
+                "/sys/class/drm/card1/device/uevent": "DRIVER=i915\n",
             },
         )
         self.assertEqual(nvidia_boot, "threaded")
@@ -206,6 +222,7 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
             "/sys/class/drm/card0/device/boot_vga": "0",
             "/sys/class/drm/card1/device/vendor": "0x8086",
             "/sys/class/drm/card1/device/boot_vga": "1",
+            "/sys/class/drm/card1/device/uevent": "DRIVER=i915\n",
         }
         self.assertEqual(
             self._run_env_lua({"AQ_DRM_DEVICES": "/dev/dri/card0:/dev/dri/card1"}, sysfs),
@@ -221,18 +238,18 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
             "threaded",
         )
         # Aquamarine splits strictly on ':', so a raw PCI by-path with colons falls
-        # through to the next valid entry (/dev/dri/card1, Intel).
+        # through to the next valid entry (/dev/dri/card1, Intel i915 -> basic).
         self.assertEqual(
             self._run_env_lua(
                 {"AQ_DRM_DEVICES": "/dev/dri/by-path/pci-0000:01:00.0-card:/dev/dri/card1"},
                 sysfs,
                 {"/dev/dri/by-path/pci-0000:01:00.0-card": "/dev/dri/card0"},
             ),
-            "<unset>",
+            "basic",
         )
         self.assertEqual(
             self._run_env_lua({"AQ_DRM_DEVICES": "/dev/dri/card1:/dev/dri/card0"}, sysfs),
-            "<unset>",
+            "basic",
         )
 
     def test_explicit_user_override_is_preserved(self):
