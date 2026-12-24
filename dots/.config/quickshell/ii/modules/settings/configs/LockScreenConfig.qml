@@ -386,6 +386,47 @@ Item {
                     }
                 }
 
+                ConfigSlider {
+                    id: autoLockTimeoutSlider
+                    buttonIcon: "lock_clock"
+                    text: Translation.tr("Auto-lock timeout")
+                    usePercentTooltip: false
+                    from: 0
+                    to: 3600
+                    stepSize: 30
+                    stopIndicatorValues: [300]
+                    badgeText: Idle.formatTimeoutSeconds(Idle.autoLockTimeout)
+                    tooltipContent: Idle.formatTimeoutSeconds(Math.round(value))
+                    Binding {
+                        target: autoLockTimeoutSlider
+                        property: "value"
+                        value: Idle.autoLockTimeout
+                        when: !autoLockTimeoutSlider.pressed
+                        restoreMode: Binding.RestoreNone
+                    }
+                    onMoved: Config.options.lock.autoLockTimeout = Math.round(value)
+                }
+
+                ContentSubsection {
+                    icon: "schedule"
+                    title: Translation.tr("Lock timeout presets")
+                    tooltip: Translation.tr("Locks the screen automatically after inactivity by updating hypridle.")
+
+                    ConfigSelectionArray {
+                        currentValue: Config.options.lock.autoLockTimeout
+                        onSelected: newValue => Config.options.lock.autoLockTimeout = newValue
+                        options: [
+                            { "displayName": Translation.tr("1 min"), "value": 60 },
+                            { "displayName": Translation.tr("2 min"), "value": 120 },
+                            { "displayName": Translation.tr("5 min"), "value": 300 },
+                            { "displayName": Translation.tr("10 min"), "value": 600 },
+                            { "displayName": Translation.tr("15 min"), "value": 900 },
+                            { "displayName": Translation.tr("30 min"), "value": 1800 },
+                            { "displayName": Translation.tr("Never"), "value": 0 }
+                        ]
+                    }
+                }
+
                 ContentSubsection {
                     title: Translation.tr("Touch keyboard")
                     icon: "keyboard"

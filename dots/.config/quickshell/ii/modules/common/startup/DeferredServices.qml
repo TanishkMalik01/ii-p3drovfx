@@ -97,6 +97,7 @@ Scope {
             TouchGestureService.enabled; // Start the touch helper only when gestures are enabled
         TabletButtons.enabled; // Registers the tablet button binds and IPC; idle while disabled
         TouchpadGestures.enabled; // Keeps the compositor's touchpad gesture snapshot in step with the config
+        Idle.autoLockTimeout; // Keeps hypridle's lock timeout in step with Config.options.lock.autoLockTimeout
         if (Config.options?.bar?.workspaces?.arranger?.autoCloseGaps ?? false)
             WorkspaceArranger.enabled; // Start the arranger's watcher only when auto-close gaps is enabled
         WorkspaceHomes.count; // Keeps Hyprland's copy of the home workspaces in step with config and Modes

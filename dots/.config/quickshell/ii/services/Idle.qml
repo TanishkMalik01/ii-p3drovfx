@@ -2,10 +2,19 @@ pragma Singleton
 import qs.modules.common
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 
 Singleton {
     id: root
+
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+
+    // Auto-lock idle timeout in seconds (0 = never), synced to ~/.config/hypr/hypridle.conf
+    // by the main shell process only.
+    readonly property int autoLockTimeout: Math.max(0, Math.round(Config.options?.lock?.autoLockTimeout ?? 300))
+    readonly property string _hypridleSyncScript: Quickshell.shellPath("scripts/hyprland/update_hypridle_lock_timeout.py")
+    property bool _hypridleSyncQueued: false
 
     // Not an alias onto the inhibitor's own enabled: the Wayland object has to be held back
     // until its surface is up, so the two can't be the same flag. See _surfaceReady below.
@@ -48,6 +57,20 @@ Singleton {
         const hours = Math.floor(minutes / 60);
         const mins = Math.round(minutes % 60);
         return mins > 0 ? Translation.tr("%1 h %2 min").arg(hours).arg(mins) : Translation.tr("%1 h").arg(hours);
+    }
+
+    function formatTimeoutSeconds(seconds) {
+        const sec = Math.max(0, Math.round(seconds));
+        if (sec <= 0) return Translation.tr("Never");
+        if (sec < 60) return Translation.tr("%1 s").arg(sec);
+        const wholeMin = Math.floor(sec / 60);
+        const restSec = sec % 60;
+        if (restSec === 0) {
+            if (wholeMin % 60 === 0) return Translation.tr("%1 h").arg(wholeMin / 60);
+            if (wholeMin > 60) return Translation.tr("%1 h %2 min").arg(Math.floor(wholeMin / 60)).arg(wholeMin % 60);
+            return Translation.tr("%1 min").arg(wholeMin);
+        }
+        return Translation.tr("%1 min %2 s").arg(wholeMin).arg(restSec);
     }
 
     readonly property string remainingText: {
@@ -104,13 +127,59 @@ Singleton {
         function onReadyChanged() { restoreTimer.restart() }
     }
 
+    function _scheduleHypridleSync() {
+        if (!Config.ready || root._isSettingsApp) return;
+        hypridleSyncTimer.restart();
+    }
+
+    onAutoLockTimeoutChanged: root._scheduleHypridleSync()
+
+    Timer {
+        id: hypridleSyncTimer
+        interval: 250
+        repeat: false
+        onTriggered: {
+            if (!Config.ready || root._isSettingsApp) return;
+            if (hypridleSyncProcess.running) {
+                root._hypridleSyncQueued = true;
+                return;
+            }
+            hypridleSyncProcess.command = ["python3", root._hypridleSyncScript, String(root.autoLockTimeout)];
+            hypridleSyncProcess.running = true;
+        }
+    }
+
+    Process {
+        id: hypridleSyncProcess
+        stderr: SplitParser {
+            onRead: data => {
+                if (data.trim().length > 0)
+                    console.warn("[Idle] hypridle sync:", data.trim());
+            }
+        }
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                console.warn("[Idle] hypridle sync exited with code", exitCode);
+            if (root._hypridleSyncQueued) {
+                root._hypridleSyncQueued = false;
+                root._scheduleHypridleSync();
+            }
+        }
+    }
+
     Connections {
         target: Config
-        function onReadyChanged() { restoreTimer.restart() }
+        function onReadyChanged() {
+            restoreTimer.restart();
+            root._scheduleHypridleSync();
+        }
     }
 
     // Both singletons may already be ready by the time this one loads
-    Component.onCompleted: restoreTimer.restart()
+    Component.onCompleted: {
+        restoreTimer.restart();
+        root._scheduleHypridleSync();
+    }
 
     Timer {
         id: countdownTimer

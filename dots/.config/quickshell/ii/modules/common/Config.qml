@@ -7139,6 +7139,8 @@ Singleton {
             property JsonObject lock: JsonObject {
                 property bool useHyprlock: false
                 property bool launchOnStartup: false
+                // Auto-lock idle timeout in seconds synced to ~/.config/hypr/hypridle.conf (0 = never).
+                property int autoLockTimeout: 300
                 property JsonObject blur: JsonObject {
                     property bool enable: true
                     property real radius: 45

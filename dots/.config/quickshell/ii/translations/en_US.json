@@ -18736,5 +18736,11 @@
     "Bring your Android phone in": "Bring your Android phone in",
     "iPhone and others: web app": "iPhone and others: web app",
     "Bring your phone in with ii tools: an app on Android, a web app on iPhone, iPad and other devices. Share files with LocalSend, or customize Bluetooth artwork.": "Bring your phone in with ii tools: an app on Android, a web app on iPhone, iPad and other devices. Share files with LocalSend, or customize Bluetooth artwork.",
-    "Connect an iPhone or iPad": "Connect an iPhone or iPad"
+    "Connect an iPhone or iPad": "Connect an iPhone or iPad",
+    "Auto-lock timeout": "Auto-lock timeout",
+    "Lock timeout presets": "Lock timeout presets",
+    "Locks the screen automatically after inactivity by updating hypridle.": "Locks the screen automatically after inactivity by updating hypridle.",
+    "2 min": "2 min",
+    "10 min": "10 min",
+    "30 min": "30 min"
 }
